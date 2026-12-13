@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tutorial Form - FixItTogether</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="css/style.css" rel="stylesheet">
+</head>
+<body>
+<div class="container-fluid">
+    <div class="row">
+        <nav id="sidebar" class="col-md-3 col-lg-2 sidebar p-3"></nav>
+        <main class="col-md-9 col-lg-10 p-4">
+            <a href="tutorials.html" class="text-decoration-none">&larr; Back to tutorials</a>
+
+            <div class="ft-card p-4 p-md-5 mt-3" style="max-width:800px">
+                <h2 id="heading">Create a Tutorial</h2>
+                <div id="message" class="alert d-none"></div>
+
+                <form id="form" novalidate>
+                    <div class="mb-3"><label class="form-label">Title</label>
+                        <input id="title" class="form-control" maxlength="150"></div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3"><label class="form-label">Category</label>
+                            <select id="category" class="form-select" style="border-radius:12px;padding:.7rem 1rem"></select></div>
+                        <div class="col-md-6 mb-3"><label class="form-label">Difficulty</label>
+                            <select id="difficulty" class="form-select" style="border-radius:12px;padding:.7rem 1rem">
+                                <option value="BEGINNER">Beginner</option>
+                                <option value="INTERMEDIATE">Intermediate</option>
+                            </select></div>
+                    </div>
+
+                    <div class="mb-3"><label class="form-label">Description</label>
+                        <textarea id="description" class="form-control" rows="3"></textarea></div>
+
+                    <div class="mb-3"><label class="form-label">Required materials <small class="text-secondary">(one per line)</small></label>
+                        <textarea id="materials" class="form-control" rows="4"></textarea></div>
+
+                    <div class="mb-4"><label class="form-label">Step-by-step instructions <small class="text-secondary">(one step per line)</small></label>
+                        <textarea id="steps" class="form-control" rows="7"></textarea></div>
+
+                    <div class="mb-4"><label class="form-label">Cover image <small class="text-secondary">(optional, JPG / PNG / WebP, max 2 MB)</small></label>
+                        <input id="coverFile" type="file" accept="image/png,image/jpeg,image/webp" class="form-control">
+                        <div id="coverPreview" class="mt-2"></div></div>
+
+                    <button id="saveBtn" class="btn btn-primary-ft">Save Tutorial</button>
+                    <a href="tutorials.html" class="btn btn-light ms-2">Cancel</a>
+                </form>
+            </div>
+        </main>
+    </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/layout.js"></script>
+<script>
+    // If the address has ?id=5 we are editing, otherwise we are creating
+    const id = new URLSearchParams(window.location.search).get("id");
+    const box = document.getElementById("message");
+    const saveBtn = document.getElementById("saveBtn");
+
+    function show(text, type) {
+        box.className = "alert alert-" + type;
+        box.textContent = text;
+    }
+
+    // The cover image path (null means no image)
+    let coverPath = null;
+
+    function showCover() {
+        document.getElementById("coverPreview").innerHTML = coverPath
+            ? `<img src="${esc(coverPath)}" class="rounded" style="max-height:140px" alt="">
+               <button type="button" id="removeCover" class="btn btn-sm btn-outline-danger ms-2">Remove</button>`
+            : "";
+        const removeButton = document.getElementById("removeCover");
+        if (removeButton) {
+            removeButton.addEventListener("click", () => {
+                coverPath = null;
+                document.getElementById("coverFile").value = "";
+                showCover();
+            });
+        }
+    }
+
+    // As soon as a file is chosen, upload it and remember the path
+    document.getElementById("coverFile").addEventListener("change", async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        try {
+            coverPath = await uploadImage(file);
+            showCover();
+        } catch (error) {
+            show(error.message, "danger");
+            event.target.value = "";
+        }
+    });
+
+    async function loadCategories() {
+        const categories = await api("/api/categories");
+        document.getElementById("category").innerHTML =
+            categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+    }
+
+    async function loadForEditing() {
+        document.getElementById("heading").textContent = "Edit Tutorial";
+        const t = await api("/api/tutorials/" + id);
+        if (!t.mine) { window.location.href = "tutorial-details.html?id=" + id; return; }
+
+        document.getElementById("title").value = t.title;
+        document.getElementById("category").value = t.categoryId;
+        document.getElementById("difficulty").value = t.difficulty;
+        document.getElementById("description").value = t.description;
+        document.getElementById("materials").value = t.materials;
+        document.getElementById("steps").value = t.steps;
+        coverPath = t.coverImagePath;
+        showCover();
+    }
+
+    document.getElementById("form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        saveBtn.disabled = true;
+
+        const body = {
+            title: document.getElementById("title").value,
+            description: document.getElementById("description").value,
+            categoryId: Number(document.getElementById("category").value),
+            difficulty: document.getElementById("difficulty").value,
+            materials: document.getElementById("materials").value,
+            steps: document.getElementById("steps").value,
+            coverImagePath: coverPath
+        };
+
+        try {
+            const saved = await api(id ? "/api/tutorials/" + id : "/api/tutorials", {
+                method: id ? "PUT" : "POST",
+                body: JSON.stringify(body)
+            });
+            window.location.href = "tutorial-details.html?id=" + saved.id;
+        } catch (error) {
+            show(error.message, "danger");
+            saveBtn.disabled = false;
+        }
+    });
+
+    (async () => {
+        const user = await initPage("tutorials");
+        if (!user) return;
+        await loadCategories();
+        if (id) {
+            try { await loadForEditing(); } catch (error) { show(error.message, "danger"); }
+        }
+    })();
+</script>
+</body>
+</html>

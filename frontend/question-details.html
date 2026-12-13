@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Question - FixItTogether</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="css/style.css" rel="stylesheet">
+</head>
+<body>
+<div class="container-fluid">
+    <div class="row">
+        <nav id="sidebar" class="col-md-3 col-lg-2 sidebar p-3"></nav>
+        <main class="col-md-9 col-lg-10 p-4">
+            <a href="questions.html" class="text-decoration-none">&larr; Back to questions</a>
+            <div id="content" class="mt-3"></div>
+        </main>
+    </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/layout.js"></script>
+<script>
+    const id = new URLSearchParams(window.location.search).get("id");
+    const content = document.getElementById("content");
+
+    async function loadQuestion() {
+        try {
+            const data = await api("/api/questions/" + id);
+            const q = data.question;
+
+            const answersHtml = data.answers.length === 0
+                ? '<p class="text-secondary">No answers yet. Be the first to help!</p>'
+                : data.answers.map(a => `
+                    <div class="answer-box p-3 mb-3">
+                        <p class="mb-2 pre-line">${esc(a.body)}</p>
+                        <small class="text-secondary">${esc(a.authorName)} (@${esc(a.authorUsername)}) &middot; ${formatDate(a.createdAt)}</small>
+                    </div>`).join("");
+
+            content.innerHTML = `
+                <div class="ft-card p-4 p-md-5 mb-4">
+                    <span class="badge bg-light text-success border mb-2">${esc(q.categoryName)}</span>
+                    <h2>${esc(q.title)}</h2>
+                    <p class="text-secondary">asked by ${esc(q.askerName)} (@${esc(q.askerUsername)}) &middot; ${formatDate(q.createdAt)}</p>
+                    <p class="fs-5 pre-line mb-0">${esc(q.description)}</p>
+                </div>
+
+                <div class="ft-card p-4 p-md-5">
+                    <h4>${data.answers.length} ${data.answers.length === 1 ? "Answer" : "Answers"}</h4>
+                    <div class="mt-3">${answersHtml}</div>
+                    <hr>
+                    <h5>Your answer</h5>
+                    <div id="message" class="alert d-none"></div>
+                    <form id="answerForm" novalidate>
+                        <textarea id="body" class="form-control mb-3" rows="4" placeholder="Share what worked for you..."></textarea>
+                        <button id="answerBtn" class="btn btn-primary-ft">Post Answer</button>
+                    </form>
+                </div>`;
+
+            document.getElementById("answerForm").addEventListener("submit", postAnswer);
+        } catch (error) {
+            content.innerHTML = `<div class="alert alert-danger">${esc(error.message)}</div>`;
+        }
+    }
+
+    async function postAnswer(event) {
+        event.preventDefault();
+        const button = document.getElementById("answerBtn");
+        const box = document.getElementById("message");
+        button.disabled = true;
+        try {
+            await api("/api/questions/" + id + "/answers", {
+                method: "POST",
+                body: JSON.stringify({ body: document.getElementById("body").value })
+            });
+            loadQuestion();   // reload so the new answer appears
+        } catch (error) {
+            box.className = "alert alert-danger";
+            box.textContent = error.message;
+            button.disabled = false;
+        }
+    }
+
+    (async () => {
+        const user = await initPage("questions");
+        if (!user) return;
+        if (!id) { window.location.href = "questions.html"; return; }
+        loadQuestion();
+    })();
+</script>
+</body>
+</html>

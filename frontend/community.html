@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Community - FixItTogether</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="css/style.css" rel="stylesheet">
+</head>
+<body>
+<div class="container-fluid">
+    <div class="row">
+        <nav id="sidebar" class="col-md-3 col-lg-2 sidebar p-3"></nav>
+        <main class="col-md-9 col-lg-10 p-4">
+            <h2 class="mb-0">Community</h2>
+            <p class="text-secondary">Share your repair stories and cheer others on.</p>
+
+            <div class="ft-card p-4 mb-4" style="max-width:760px">
+                <div id="message" class="alert d-none"></div>
+                <form id="postForm" novalidate>
+                    <textarea id="content" class="form-control mb-3" rows="3" placeholder="What did you fix today?"></textarea>
+                    <div class="d-flex flex-wrap align-items-center gap-3">
+                        <button id="postBtn" class="btn btn-primary-ft">Post</button>
+                        <label class="btn btn-light mb-0">&#128247; Add photo
+                            <input id="postFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                        </label>
+                        <span id="postPreview"></span>
+                    </div>
+                </form>
+            </div>
+
+            <div id="feed" style="max-width:760px"></div>
+        </main>
+    </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/layout.js"></script>
+<script>
+    const feed = document.getElementById("feed");
+    const box = document.getElementById("message");
+    let posts = [];                 // the posts currently on screen
+    const openComments = new Set(); // ids of posts whose comments are open
+
+    function showMessage(text) {
+        box.className = "alert alert-danger";
+        box.textContent = text;
+    }
+
+    function render() {
+        if (posts.length === 0) {
+            feed.innerHTML = '<div class="ft-card p-5 text-center text-secondary">No posts yet. Write the first one!</div>';
+            return;
+        }
+
+        feed.innerHTML = posts.map(p => `
+            <div class="ft-card p-4 mb-4" data-id="${p.id}">
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    ${avatarHtml(p.authorName, p.authorImagePath, false)}
+                    <div class="flex-grow-1">
+                        <strong>${esc(p.authorName)}</strong>
+                        <div class="small text-secondary">@${esc(p.authorUsername)} &middot; ${formatDate(p.createdAt)}</div>
+                    </div>
+                    ${p.mine ? '<button class="action-btn text-danger" data-action="delete">Delete</button>' : ""}
+                </div>
+
+                <p class="pre-line mb-3">${esc(p.content)}</p>
+                ${p.imagePath ? `<img src="${esc(p.imagePath)}" class="post-img mb-3" alt="">` : ""}
+
+                <div class="d-flex gap-2 border-top pt-2">
+                    <button class="action-btn ${p.likedByMe ? "liked" : ""}" data-action="like">${p.likedByMe ? "&#9829;" : "&#9825;"} ${p.likeCount}</button>
+                    <button class="action-btn" data-action="toggle">&#128172; ${p.commentCount}</button>
+                </div>
+
+                ${openComments.has(p.id) ? `
+                <div class="mt-3">
+                    ${p.comments.map(c => `
+                        <div class="comment-item d-flex gap-2 p-2 px-3 mb-2">
+                            ${avatarHtml(c.authorName, c.authorImagePath, true)}
+                            <div>
+                                <strong class="small">${esc(c.authorName)}</strong>
+                                <span class="small text-secondary">&middot; ${formatDate(c.createdAt)}</span>
+                                <div class="pre-line">${esc(c.body)}</div>
+                            </div>
+                        </div>`).join("")}
+                    <form class="d-flex gap-2 mt-2" data-form="comment">
+                        <input class="form-control" name="body" placeholder="Write a comment...">
+                        <button class="btn btn-primary-ft">Send</button>
+                    </form>
+                </div>` : ""}
+            </div>`).join("");
+    }
+
+    // Optional photo for the post being written
+    let postImage = null;
+
+    function showPostImage() {
+        document.getElementById("postPreview").innerHTML = postImage
+            ? `<img src="${esc(postImage)}" class="rounded" style="max-height:60px" alt="">
+               <button type="button" id="removePhoto" class="btn btn-sm btn-outline-danger ms-1">Remove</button>`
+            : "";
+        const removeButton = document.getElementById("removePhoto");
+        if (removeButton) {
+            removeButton.addEventListener("click", () => {
+                postImage = null;
+                document.getElementById("postFile").value = "";
+                showPostImage();
+            });
+        }
+    }
+
+    document.getElementById("postFile").addEventListener("change", async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        try {
+            postImage = await uploadImage(file);
+            showPostImage();
+        } catch (error) {
+            showMessage(error.message);
+            event.target.value = "";
+        }
+    });
+
+    async function loadPosts() {
+        try {
+            posts = await api("/api/posts");
+            render();
+        } catch (error) {
+            feed.innerHTML = `<div class="alert alert-danger">${esc(error.message)}</div>`;
+        }
+    }
+
+    // One listener handles every Like / Comments / Delete button in the feed
+    feed.addEventListener("click", async (event) => {
+        const button = event.target.closest("button[data-action]");
+        if (!button) return;
+
+        const id = Number(button.closest("[data-id]").dataset.id);
+        const post = posts.find(p => p.id === id);
+        const action = button.dataset.action;
+
+        try {
+            if (action === "toggle") {
+                openComments.has(id) ? openComments.delete(id) : openComments.add(id);
+            } else if (action === "like") {
+                const result = await api("/api/posts/" + id + "/like", { method: "POST" });
+                post.likedByMe = result.liked;
+                post.likeCount = result.likeCount;
+            } else if (action === "delete") {
+                if (!confirm("Delete this post?")) return;
+                await api("/api/posts/" + id, { method: "DELETE" });
+                posts = posts.filter(p => p.id !== id);
+            }
+            render();
+        } catch (error) {
+            alert(error.message);
+        }
+    });
+
+    // Comment forms
+    feed.addEventListener("submit", async (event) => {
+        const form = event.target.closest("form[data-form='comment']");
+        if (!form) return;
+        event.preventDefault();
+
+        const id = Number(form.closest("[data-id]").dataset.id);
+        const post = posts.find(p => p.id === id);
+        try {
+            const comment = await api("/api/posts/" + id + "/comments", {
+                method: "POST",
+                body: JSON.stringify({ body: form.elements["body"].value })
+            });
+            post.comments.push(comment);
+            post.commentCount = post.comments.length;
+            render();
+        } catch (error) {
+            alert(error.message);
+        }
+    });
+
+    document.getElementById("postForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = document.getElementById("postBtn");
+        button.disabled = true;
+        try {
+            const created = await api("/api/posts", {
+                method: "POST",
+                body: JSON.stringify({ content: document.getElementById("content").value, imagePath: postImage })
+            });
+            posts.unshift(created);       // put the new post at the top
+            document.getElementById("content").value = "";
+            postImage = null;
+            document.getElementById("postFile").value = "";
+            showPostImage();
+            box.className = "alert d-none";
+            render();
+        } catch (error) {
+            showMessage(error.message);
+        }
+        button.disabled = false;
+    });
+
+    (async () => {
+        const user = await initPage("community");
+        if (!user) return;
+        loadPosts();
+    })();
+</script>
+</body>
+</html>

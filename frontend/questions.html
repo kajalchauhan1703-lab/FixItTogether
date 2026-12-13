@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Questions - FixItTogether</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="css/style.css" rel="stylesheet">
+</head>
+<body>
+<div class="container-fluid">
+    <div class="row">
+        <nav id="sidebar" class="col-md-3 col-lg-2 sidebar p-3"></nav>
+        <main class="col-md-9 col-lg-10 p-4">
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                <div>
+                    <h2 class="mb-0">Questions</h2>
+                    <p class="text-secondary mb-0">Stuck with a repair? Ask the community.</p>
+                </div>
+                <button id="toggleForm" class="btn btn-primary-ft">+ Ask a Question</button>
+            </div>
+
+            <!-- Ask form (hidden until the button is clicked) -->
+            <div id="askCard" class="ft-card p-4 mb-4 d-none">
+                <h4>Ask a Question</h4>
+                <div id="message" class="alert d-none"></div>
+                <form id="askForm" novalidate>
+                    <div class="row">
+                        <div class="col-md-8 mb-3"><label class="form-label">Question title</label>
+                            <input id="qTitle" class="form-control" maxlength="150" placeholder="e.g. Why is my fridge not cooling?"></div>
+                        <div class="col-md-4 mb-3"><label class="form-label">Category</label>
+                            <select id="qCategory" class="form-select" style="border-radius:12px;padding:.7rem 1rem"></select></div>
+                    </div>
+                    <div class="mb-3"><label class="form-label">Describe the problem</label>
+                        <textarea id="qDescription" class="form-control" rows="4"></textarea></div>
+                    <button id="postBtn" class="btn btn-primary-ft">Post Question</button>
+                </form>
+            </div>
+
+            <div class="ft-card p-3 mb-4">
+                <div class="row g-2">
+                    <div class="col-md-8"><input id="search" class="form-control" placeholder="Search questions by title..."></div>
+                    <div class="col-md-4">
+                        <select id="filterCategory" class="form-select" style="border-radius:12px;padding:.7rem 1rem">
+                            <option value="">All categories</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div id="list"></div>
+        </main>
+    </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/layout.js"></script>
+<script>
+    const list = document.getElementById("list");
+    const searchBox = document.getElementById("search");
+    const filterBox = document.getElementById("filterCategory");
+    const askCard = document.getElementById("askCard");
+    const box = document.getElementById("message");
+    const postBtn = document.getElementById("postBtn");
+
+    function show(text, type) {
+        box.className = "alert alert-" + type;
+        box.textContent = text;
+    }
+
+    document.getElementById("toggleForm").addEventListener("click", () => {
+        askCard.classList.toggle("d-none");
+    });
+
+    async function loadCategories() {
+        const categories = await api("/api/categories");
+        const options = categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+        document.getElementById("qCategory").innerHTML = options;
+        filterBox.innerHTML = '<option value="">All categories</option>' + options;
+    }
+
+    async function loadQuestions() {
+        const params = new URLSearchParams();
+        if (searchBox.value.trim()) params.set("search", searchBox.value.trim());
+        if (filterBox.value) params.set("categoryId", filterBox.value);
+
+        try {
+            const questions = await api("/api/questions?" + params.toString());
+
+            if (questions.length === 0) {
+                list.innerHTML = '<div class="ft-card p-5 text-center text-secondary">No questions found. Be the first to ask!</div>';
+                return;
+            }
+
+            list.innerHTML = questions.map(q => `
+                <a class="ft-card question-item p-4 mb-3" href="question-details.html?id=${q.id}">
+                    <div class="d-flex justify-content-between align-items-start gap-3">
+                        <div>
+                            <span class="badge bg-light text-success border mb-2">${esc(q.categoryName)}</span>
+                            <h5 class="mb-1">${esc(q.title)}</h5>
+                            <p class="text-secondary mb-2 line-clamp">${esc(q.description)}</p>
+                            <small class="text-secondary">asked by ${esc(q.askerName)} &middot; ${formatDate(q.createdAt)}</small>
+                        </div>
+                        <span class="badge ${q.answerCount > 0 ? "bg-success" : "bg-secondary"} text-nowrap">${q.answerCount} ${q.answerCount === 1 ? "answer" : "answers"}</span>
+                    </div>
+                </a>`).join("");
+        } catch (error) {
+            list.innerHTML = `<div class="alert alert-danger">${esc(error.message)}</div>`;
+        }
+    }
+
+    document.getElementById("askForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        postBtn.disabled = true;
+        try {
+            const saved = await api("/api/questions", {
+                method: "POST",
+                body: JSON.stringify({
+                    title: document.getElementById("qTitle").value,
+                    description: document.getElementById("qDescription").value,
+                    categoryId: Number(document.getElementById("qCategory").value)
+                })
+            });
+            window.location.href = "question-details.html?id=" + saved.id;
+        } catch (error) {
+            show(error.message, "danger");
+            postBtn.disabled = false;
+        }
+    });
+
+    let timer;
+    searchBox.addEventListener("input", () => {
+        clearTimeout(timer);
+        timer = setTimeout(loadQuestions, 300);
+    });
+    filterBox.addEventListener("change", loadQuestions);
+
+    (async () => {
+        const user = await initPage("questions");
+        if (!user) return;
+        await loadCategories();
+        loadQuestions();
+    })();
+</script>
+</body>
+</html>

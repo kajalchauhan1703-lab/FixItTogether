@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tutorial - FixItTogether</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="css/style.css" rel="stylesheet">
+</head>
+<body>
+<div class="container-fluid">
+    <div class="row">
+        <nav id="sidebar" class="col-md-3 col-lg-2 sidebar p-3"></nav>
+        <main class="col-md-9 col-lg-10 p-4">
+            <a href="tutorials.html" class="text-decoration-none">&larr; Back to tutorials</a>
+            <div id="content" class="mt-3"></div>
+        </main>
+    </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/layout.js"></script>
+<script>
+    const id = new URLSearchParams(window.location.search).get("id");
+    const content = document.getElementById("content");
+
+    // Splits a text box into lines. For steps, removes a leading "1." or "2)".
+    function lines(text, removeNumbers) {
+        return text.split("\n")
+            .map(line => line.trim())
+            .filter(line => line.length > 0)
+            .map(line => removeNumbers ? line.replace(/^\d+[.)]\s*/, "") : line);
+    }
+
+    async function loadTutorial() {
+        try {
+            const t = await api("/api/tutorials/" + id);
+
+            const owner = t.mine ? `
+                <div class="mt-3">
+                    <a href="tutorial-form.html?id=${t.id}" class="btn btn-outline-success me-2">Edit</a>
+                    <button id="deleteBtn" class="btn btn-outline-danger">Delete</button>
+                </div>` : "";
+
+            content.innerHTML = `
+                <div class="ft-card p-4 p-md-5">
+                    ${t.coverImagePath ? `<img src="${esc(t.coverImagePath)}" class="detail-img mb-4" alt="">` : ""}
+                    <div class="mb-2">
+                        <span class="badge bg-light text-success border">${esc(t.categoryName)}</span>
+                        ${difficultyBadge(t.difficulty)}
+                    </div>
+                    <h2>${esc(t.title)}</h2>
+                    <p class="text-secondary">by ${esc(t.authorName)} (@${esc(t.authorUsername)}) &middot; ${formatDate(t.createdAt)}</p>
+                    <p class="fs-5">${esc(t.description)}</p>
+                    ${owner}
+                    <hr class="my-4">
+                    <h4>Required materials</h4>
+                    <ul>${lines(t.materials, false).map(m => `<li>${esc(m)}</li>`).join("")}</ul>
+                    <h4 class="mt-4">Steps</h4>
+                    <ol class="step-list">${lines(t.steps, true).map(s => `<li>${esc(s)}</li>`).join("")}</ol>
+                </div>`;
+
+            const deleteBtn = document.getElementById("deleteBtn");
+            if (deleteBtn) {
+                deleteBtn.addEventListener("click", async () => {
+                    if (!confirm("Delete this tutorial? This cannot be undone.")) return;
+                    try {
+                        await api("/api/tutorials/" + id, { method: "DELETE" });
+                        window.location.href = "tutorials.html";
+                    } catch (error) {
+                        alert(error.message);
+                    }
+                });
+            }
+        } catch (error) {
+            content.innerHTML = `<div class="alert alert-danger">${esc(error.message)}</div>`;
+        }
+    }
+
+    (async () => {
+        const user = await initPage("tutorials");
+        if (!user) return;
+        if (!id) { window.location.href = "tutorials.html"; return; }
+        loadTutorial();
+    })();
+</script>
+</body>
+</html>
